@@ -37,8 +37,8 @@ def _load_lib() -> tvm_ffi.Module:
 
 _LIB = _load_lib()
 
-_PAYLOAD_TARGET = "jax_tvm_ffi.payload_call"
-_PAYLOAD_CUDA_GRAPH_TARGET = "jax_tvm_ffi.payload_call_cuda_graph"
+PAYLOAD_TARGET = "jax_tvm_ffi.payload_call"
+PAYLOAD_CUDA_GRAPH_TARGET = "jax_tvm_ffi.payload_call_cuda_graph"
 _ORCJIT_OBJECT_LOADER = "jax_tvm_ffi.LoadOrcjitObjectModule"
 _ORCJIT_REQUIRED_GLOBALS = (
     "tvm_ffi_orcjit.GlobalDefaultSession",
@@ -97,7 +97,7 @@ def register_builtin_targets(platform: str = "gpu") -> str:
     Only CUDA GPUs (``platform="gpu"``) are supported. Repeated registration is safe.
     Returns the default target name, which can also be used with
     ``jax.export.DisabledSafetyCheck.custom_call``. Calls with ``allow_cuda_graph=True``
-    use ``jax_tvm_ffi.payload_call_cuda_graph`` instead.
+    use :data:`PAYLOAD_CUDA_GRAPH_TARGET` instead.
 
     Import ``tvm_ffi_orcjit`` before loading object-backed executables. For a
     custom payload format, register its TVM global loader instead. Load any
@@ -108,7 +108,7 @@ def register_builtin_targets(platform: str = "gpu") -> str:
     """
     if platform != "gpu":
         raise ValueError("Payload-backed calls only support platform='gpu'")
-    target = _PAYLOAD_TARGET
+    target = PAYLOAD_TARGET
     with _payload_registration_lock:
         if platform in _registered_payload_targets:
             return target
@@ -122,8 +122,8 @@ def register_builtin_targets(platform: str = "gpu") -> str:
             platform=platform,
         )
         for target_name, allow_cuda_graph in (
-            (_PAYLOAD_TARGET, False),
-            (_PAYLOAD_CUDA_GRAPH_TARGET, True),
+            (PAYLOAD_TARGET, False),
+            (PAYLOAD_CUDA_GRAPH_TARGET, True),
         ):
             jax.ffi.register_ffi_target(
                 target_name,
@@ -214,7 +214,7 @@ def ffi_call_from_payload(  # noqa: PLR0913
     device_type = int(_get_dl_device_type(platform))
     result_leaves, result_tree = jax.tree.flatten(result_shape_dtypes)
     call = jax.ffi.ffi_call(
-        _PAYLOAD_CUDA_GRAPH_TARGET if allow_cuda_graph else _PAYLOAD_TARGET,
+        PAYLOAD_CUDA_GRAPH_TARGET if allow_cuda_graph else PAYLOAD_TARGET,
         result_leaves,
         vmap_method=vmap_method,
         input_layouts=input_layouts,

@@ -48,7 +48,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, arch: x86_64, python_version: '3.12'}
-          - {os: ubuntu-24.04-arm, arch: aarch64, python_version: '3.11'}
+          - {os: ubuntu-24.04-arm, arch: aarch64, python_version: '3.12'}
           - {os: macos-15, arch: arm64, python_version: '3.13'}
 
     steps:

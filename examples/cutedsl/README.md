@@ -91,15 +91,20 @@ Run each consumer command in a new process:
 python -m examples.cutedsl.run_exported_softmax /tmp/softmax-artifacts/softmax.jax
 
 # Load the AOT executable and execute without recompiling the JAX computation.
-python -m examples.cutedsl.run_exported_softmax /tmp/softmax-artifacts/softmax.pkl --format executable
+python -m examples.cutedsl.run_exported_softmax /tmp/softmax-artifacts/softmax.xla --format executable
 ```
 
 The [producer](export_softmax.py) uses `jax.export.export(...).serialize()` for
-`softmax.jax` and `jax.jit(...).lower(...).compile()` followed by
-`serialize_executable.serialize(...)` for `softmax.pkl`. Export explicitly
-allows the predefined `jax_tvm_ffi.payload_call` custom call via
-`DisabledSafetyCheck.custom_call`; the bridge and embedded object's compatibility
-are the application's responsibility.
+`softmax.jax`. For `softmax.xla`, it compiles with
+`jax.jit(...).lower(...).compile()`, then writes the bytes returned by
+`gpu.client.serialize_executable(compiled.runtime_executable())` directly.
+Neither format uses pickle. The raw executable takes and returns flat buffer
+lists, which match this example's single-input, single-output interface.
+Export explicitly allows `jax_tvm_ffi.PAYLOAD_TARGET` or
+`jax_tvm_ffi.PAYLOAD_CUDA_GRAPH_TARGET` via `DisabledSafetyCheck.custom_call`.
+
+Only load trusted artifacts: compiling an export or loading an executable
+invokes its embedded `payload_loader` and can execute native code.
 
 The [consumer](run_exported_softmax.py) imports ORCJIT, loads the CuTe runtime,
 and registers the predefined payload target. Both producer and consumer register
@@ -109,7 +114,7 @@ embedded object, and the consumer checks its result against NumPy. Neither
 consumer path recompiles the CuTe kernel. The `jax.export` path still compiles
 the surrounding JAX computation with XLA before execution.
 
-Both processes require a CUDA-enabled JAX installation, this branch of
+Both processes require Python 3.12 or newer, CUDA-enabled JAX 0.11.1 or newer,
 `jax-tvm-ffi`, ORCJIT, and the CuTe runtime libraries supplied by the installed CuTe
 package. The producer also needs the kernel source and CuTe compiler. Use
 compatible host and GPU architectures and runtime libraries: embedding native

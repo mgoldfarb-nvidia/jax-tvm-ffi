@@ -70,7 +70,7 @@ def make_softmax(
             platform="gpu",
             allow_cuda_graph=allow_cuda_graph,
             arg_spec=("args", "rets"),
-            vmap_method="broadcast_all",
+            vmap_method="sequential",
         )
         return call(x)
 
@@ -85,12 +85,39 @@ def make_softmax(
             platform="gpu",
             allow_cuda_graph=allow_cuda_graph,
             arg_spec=("args", "rets"),
-            vmap_method="broadcast_all",
+            vmap_method="sequential",
         )
         return (call(g, y),)
 
     softmax_fn.defvjp(softmax_fwd, softmax_bwd)
     return softmax_fn
+
+
+def _test_autodiff_and_vmap(softmax: Callable[[Array], Array], x: Array) -> None:
+    print("\n[3] Testing autodiff (jax.grad)...")
+    weights = jax.random.normal(jax.random.key(43), x.shape, dtype=x.dtype)
+    softmax_grad = jax.grad(lambda value, weight: (softmax(value) * weight).sum())
+    reference_grad = jax.grad(lambda value, weight: (jax.nn.softmax(value, axis=-1) * weight).sum())
+    backward_jit = jax.jit(softmax_grad)
+    dx_ref = reference_grad(x, weights)
+    for _ in range(3):
+        dx = backward_jit(x, weights)
+        np.testing.assert_allclose(dx, dx_ref, rtol=2e-2, atol=2e-5)
+    print(f"    PASS (dx shape={dx.shape})")
+
+    print("\n[4] Testing batched forward and backward (jax.vmap)...")
+    x_batch = jax.random.normal(jax.random.key(44), (2, *x.shape), dtype=x.dtype)
+    weights_batch = jax.random.normal(jax.random.key(45), x_batch.shape, dtype=x.dtype)
+    forward_vmap = jax.jit(jax.vmap(softmax))
+    backward_vmap = jax.jit(jax.vmap(softmax_grad))
+    y_batch_ref = jax.nn.softmax(x_batch, axis=-1)
+    dx_batch_ref = jax.vmap(reference_grad)(x_batch, weights_batch)
+    for _ in range(3):
+        y_batch = forward_vmap(x_batch)
+        np.testing.assert_allclose(y_batch, y_batch_ref, rtol=2e-2, atol=2e-5)
+        dx_batch = backward_vmap(x_batch, weights_batch)
+        np.testing.assert_allclose(dx_batch, dx_batch_ref, rtol=2e-2, atol=2e-5)
+    print(f"    PASS (y shape={y_batch.shape}, dx shape={dx_batch.shape})")
 
 
 def main() -> None:
@@ -121,13 +148,9 @@ def main() -> None:
         assert max_diff < 1e-3, f"JIT failed: max_diff={max_diff}"
     print(f"    PASS (max_diff={max_diff:.2e})")
 
-    print("\n[3] Testing autodiff (jax.grad)...")
-    backward_jit = jax.jit(jax.grad(lambda value: softmax(value).sum()))
-    for _ in range(3):
-        dx = backward_jit(x).block_until_ready()
-    print(f"    PASS (dx shape={dx.shape})")
+    _test_autodiff_and_vmap(softmax, x)
 
-    print("\n[4] Testing shard_map...")
+    print("\n[5] Testing shard_map...")
     devices = jax.devices("gpu")
     if len(devices) >= 2:
         mesh = Mesh(np.array(devices[:2]), axis_names=("batch",))

@@ -3,7 +3,6 @@
 """Run an exported CuTe softmax without importing its kernel implementation."""
 
 import argparse
-import pickle
 from pathlib import Path
 
 import jax
@@ -11,7 +10,6 @@ import jax_tvm_ffi
 import numpy as np
 import tvm_ffi_orcjit  # noqa: F401 -- Registers the native object loader.
 from jax import export
-from jax.experimental import serialize_executable
 from jax_tvm_ffi.cutlass import load_runtime
 
 
@@ -31,8 +29,8 @@ def main() -> None:
             input_spec = jax.ShapeDtypeStruct(input_aval.shape, input_aval.dtype)
             compiled = jax.jit(exported.call).lower(input_spec).compile()
         else:
-            compiled = serialize_executable.deserialize_and_load(
-                *pickle.loads(args.artifact.read_bytes()), backend="gpu", execution_devices=[gpu]
+            compiled = gpu.client.deserialize_executable(
+                args.artifact.read_bytes(), executable_devices=[gpu]
             )
 
     x = np.random.default_rng(0).standard_normal((32, 1024)).astype(np.float32)
@@ -41,8 +39,11 @@ def main() -> None:
     expected = exp_x / exp_x.sum(axis=-1, keepdims=True)
     # XLA warms up once before capture; exercise capture and replay as well.
     for _ in range(3):
-        actual = np.asarray(compiled(device_x))
-        np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-6)
+        if args.format == "export":
+            actual = compiled(device_x)
+        else:
+            (actual,) = compiled.execute([device_x])
+        np.testing.assert_allclose(np.asarray(actual), expected, rtol=1e-5, atol=1e-6)
     print(f"PASS: {args.format} softmax matches the NumPy reference")
 
 

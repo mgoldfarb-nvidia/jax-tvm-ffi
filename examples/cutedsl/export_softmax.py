@@ -3,14 +3,12 @@
 """Export a CuTe softmax as a JAX program and an AOT-compiled executable."""
 
 import argparse
-import pickle
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
 import jax_tvm_ffi
 from jax import export
-from jax.experimental import serialize_executable
 
 from .jax_softmax_serialized import make_softmax
 
@@ -22,9 +20,12 @@ def main() -> None:
     parser.add_argument("--allow-cuda-graph", action="store_true")
     args = parser.parse_args()
 
-    target = jax_tvm_ffi.register_builtin_targets(platform="gpu")
-    if args.allow_cuda_graph:
-        target = "jax_tvm_ffi.payload_call_cuda_graph"
+    jax_tvm_ffi.register_builtin_targets(platform="gpu")
+    target = (
+        jax_tvm_ffi.PAYLOAD_CUDA_GRAPH_TARGET
+        if args.allow_cuda_graph
+        else jax_tvm_ffi.PAYLOAD_TARGET
+    )
     gpu = jax.devices("gpu")[0]
     args.output_directory.mkdir(parents=True, exist_ok=True)
     with jax.default_device(gpu):
@@ -42,8 +43,10 @@ def main() -> None:
             print(f"Exported JAX program: {export_path}")
         if args.format in ("executable", "both"):
             compiled = softmax_jit.lower(input_spec).compile()
-            executable_path = args.output_directory / "softmax.pkl"
-            executable_path.write_bytes(pickle.dumps(serialize_executable.serialize(compiled)))
+            executable_path = args.output_directory / "softmax.xla"
+            executable_path.write_bytes(
+                gpu.client.serialize_executable(compiled.runtime_executable())
+            )
             print(f"Compiled executable: {executable_path}")
 
 

@@ -45,7 +45,7 @@ def test_cutlass_compile_and_run(allow_cuda_graph):
 
 @pytest.mark.parametrize(
     ("artifact_format", "artifact_name"),
-    [("export", "softmax.jax"), ("executable", "softmax.pkl")],
+    [("export", "softmax.jax"), ("executable", "softmax.xla")],
 )
 @pytest.mark.parametrize("allow_cuda_graph", [False, True])
 def test_cutlass_export_round_trip(tmp_path, artifact_format, artifact_name, allow_cuda_graph):

@@ -4,7 +4,6 @@
 import ctypes
 import gc
 import os
-import pickle
 import platform
 import subprocess
 import sys
@@ -19,7 +18,6 @@ import tvm_ffi.cpp
 from conftest import requires_gpu
 from jax import export
 from jax import numpy as jnp
-from jax.experimental import serialize_executable
 
 _PAYLOAD_CUDA_SOURCE = r"""
     #include <cuda_runtime.h>
@@ -321,7 +319,11 @@ def test_object_round_trip_in_fresh_process(
     artifact_path = tmp_path / "artifact"
     if artifact_format == "export":
         pytest.importorskip("flatbuffers")
-        target = payload_target + ("_cuda_graph" if allow_cuda_graph else "")
+        target = (
+            jax_tvm_ffi.PAYLOAD_CUDA_GRAPH_TARGET
+            if allow_cuda_graph
+            else jax_tvm_ffi.PAYLOAD_TARGET
+        )
         exported = export.export(
             add_two,
             platforms=("cuda",),
@@ -330,11 +332,12 @@ def test_object_round_trip_in_fresh_process(
         artifact_path.write_bytes(exported.serialize())
     else:
         compiled = add_two.lower(input_spec).compile()
-        artifact_path.write_bytes(pickle.dumps(serialize_executable.serialize(compiled)))
+        artifact_path.write_bytes(
+            jax.devices("gpu")[0].client.serialize_executable(compiled.runtime_executable())
+        )
 
     script = """
 import ctypes
-import pickle
 import sys
 from pathlib import Path
 
@@ -344,7 +347,6 @@ import jax_tvm_ffi
 import numpy
 import tvm_ffi_orcjit
 from jax import export
-from jax.experimental import serialize_executable
 
 cuda_runtime = ctypes.CDLL(sys.argv[3], mode=ctypes.RTLD_GLOBAL)
 jax_tvm_ffi.register_builtin_targets(platform="gpu")
@@ -355,11 +357,15 @@ if sys.argv[2] == "export":
     input_spec = jax.ShapeDtypeStruct((8,), jnp.float32)
     compiled = jax.jit(exported.call).lower(input_spec).compile()
 else:
-    compiled = serialize_executable.deserialize_and_load(
-        *pickle.loads(artifact), backend="gpu", execution_devices=[jax.devices("gpu")[0]]
+    gpu = jax.devices("gpu")[0]
+    compiled = gpu.client.deserialize_executable(
+        artifact, executable_devices=[gpu]
     )
 x = jnp.arange(8, device=jax.devices("gpu")[0], dtype=jnp.float32)
-y, scratch = compiled(x)
+if sys.argv[2] == "export":
+    y, scratch = compiled(x)
+else:
+    y, scratch = compiled.execute([x])
 numpy.testing.assert_equal(numpy.asarray(y), numpy.asarray(x + 2))
 numpy.testing.assert_equal(numpy.asarray(scratch), numpy.asarray(x + 2))
 """

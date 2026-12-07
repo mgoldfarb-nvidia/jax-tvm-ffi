@@ -108,13 +108,16 @@ provides separate producer and consumer scripts for both artifact formats:
 | `jax.export` program | Compile the exported StableHLO with XLA; reuse the embedded CuTe object. |
 | Serialized AOT executable | Load the compiled executable directly; reuse the embedded CuTe object. |
 
-Install this branch with CuTe DSL 4.9.0.dev1 or newer and the ORCJIT 0.1.3 loader:
+Install with CuTe DSL 4.9.0.dev1 or newer and the ORCJIT 0.1.3 loader:
 
 ```bash
 pip install -e ".[cutedsl,orcjit]"
 ```
 
 The CuTe DSL extra requires `nvidia-cutlass-dsl>=4.9.0.dev1`; ORCJIT is pinned to 0.1.3.
+JAX 0.11.1 or newer and Python 3.12 or newer are required. Isolated builds use
+JAX 0.11.1 headers to keep the native bridge compatible with the minimum
+supported FFI ABI.
 With uv, use `uv sync --extra cutedsl --extra orcjit --prerelease allow` to
 enable CuTe DSL's transitive development dependencies.
 
@@ -153,8 +156,9 @@ whether eligible calls are captured.
 
 The target name preserves this choice in exported programs and AOT executables.
 For JAX export, pass the selected name to
-`jax.export.DisabledSafetyCheck.custom_call`. Consumers register both targets
-with the same `register_builtin_targets()` call.
+`jax.export.DisabledSafetyCheck.custom_call`, using `jax_tvm_ffi.PAYLOAD_TARGET`
+or `jax_tvm_ffi.PAYLOAD_CUDA_GRAPH_TARGET`. Consumers register both targets with
+the same `register_builtin_targets()` call.
 
 CUTLASS DSL users can obtain CUDA object bytes and an exported name with
 `jax_tvm_ffi.cutlass.compile_to_object`. The helper uses
@@ -201,30 +205,37 @@ Write through the output tensor; unaliased input arrays must remain unmodified.
 
 #### Loading in a fresh process
 
+Only load trusted artifacts. Compiling a payload-backed export or loading its
+executable invokes the embedded `payload_loader` and can execute native code.
+
 Before deserializing a compiled executable, initialize the loader and register
 the predefined GPU target in the consuming process:
 
 ```python
+import jax
 import jax_tvm_ffi
 import tvm_ffi_orcjit
-from jax.experimental import serialize_executable
 
 jax_tvm_ffi.register_builtin_targets(platform="gpu")
 # For objects compiled by CuTe DSL, also load its runtime libraries:
 from jax_tvm_ffi.cutlass import load_runtime
 load_runtime()
 
-compiled = serialize_executable.deserialize_and_load(
-    serialized_executable, in_tree, out_tree, backend="gpu"
+gpu = jax.devices("gpu")[0]
+compiled = gpu.client.deserialize_executable(
+    serialized_executable, executable_devices=[gpu]
 )
-result = compiled(input)
+(result,) = compiled.execute([input])
 ```
 
-The producer obtains `serialized_executable`, `in_tree`, and `out_tree` from
-`serialize_executable.serialize(compiled)`. The executable contains the object
-bytes and function name, so the consumer does not need the original compiler,
-Python kernel, or per-function target registration. The consuming environment
-must support the object's native architecture and runtime dependencies.
+The producer obtains `serialized_executable` from
+`gpu.client.serialize_executable(compiled.runtime_executable())` and writes
+those bytes directly to a file. This interface takes and returns flat buffer
+lists; the example has one input and one output and needs no pytree metadata.
+The executable contains the object bytes and function name, so the consumer
+does not need the original compiler, Python kernel, or per-function target
+registration. The consuming environment must support the object's native
+architecture and runtime dependencies.
 
 `register_builtin_targets` is idempotent and does not initialize a backend.
 For custom payload formats, register their TVM global loader in place of importing
