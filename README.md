@@ -115,8 +115,8 @@ pip install -e ".[cutedsl,orcjit]"
 ```
 
 The CuTe DSL extra requires `nvidia-cutlass-dsl>=4.9.0.dev1`; ORCJIT is pinned to 0.1.3.
-JAX 0.11.1 or newer and Python 3.12 or newer are required. Isolated builds use
-JAX 0.11.1 headers to keep the native bridge compatible with the minimum
+JAX 0.9.1 or newer and Python 3.11 or newer are required. Isolated builds use
+JAX 0.9.1 headers to keep the native bridge compatible with the minimum
 supported FFI ABI.
 With uv, use `uv sync --extra cutedsl --extra orcjit --prerelease allow` to
 enable CuTe DSL's transitive development dependencies.
@@ -153,6 +153,10 @@ Opt in only when the loaded function supports capture and replay on XLA's
 CUDA stream. Its device operations must be repeatable, and input buffers may
 be uninitialized during capture. XLA's command-buffer settings determine
 whether eligible calls are captured.
+
+For CuTe CUDA graphs, use JAX 0.11.1 or newer with Python 3.12 or newer.
+Tests on JAX 0.9.1 failed capture, and 0.10.2 produced incorrect batched gradients
+with graphs enabled. Ordinary calls keep graph capture disabled by default.
 
 The target name preserves this choice in exported programs and AOT executables.
 For JAX export, pass the selected name to

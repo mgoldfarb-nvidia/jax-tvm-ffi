@@ -13,17 +13,17 @@ classifiers = [
   "Intended Audience :: Science/Research",
 ]
 keywords = ["machine learning", "inference"]
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 
-dependencies = ["jax>=0.11.1", "apache-tvm-ffi>=0.1.8.post2", "packaging"]
+dependencies = ["jax>=0.9.1", "apache-tvm-ffi>=0.1.8.post2", "packaging"]
 
 [project.optional-dependencies]
 cutedsl = ["nvidia-cutlass-dsl>=4.9.0.dev1"]
 orcjit = ["apache-tvm-ffi-orcjit==0.1.3"]
 
 [build-system]
-# Build against the oldest supported XLA FFI ABI so wheels also run on JAX 0.11.1.
-requires = ["scikit-build-core>=0.10.0", "apache-tvm-ffi>=0.1.8.post2", "jax==0.11.1"]
+# Build against the oldest supported XLA FFI ABI so wheels also run on JAX 0.9.1.
+requires = ["scikit-build-core>=0.10.0", "apache-tvm-ffi>=0.1.8.post2", "jax==0.9.1"]
 build-backend = "scikit_build_core.build"
 
 [tool.scikit-build]
@@ -49,9 +49,13 @@ wheel.install-dir = "jax_tvm_ffi"
 [tool.cibuildwheel]
 build-verbosity = 1
 
+# Build for Python 3.11-3.12
 # The wheel is abi-agnostic (py3) and will work on newer Python versions
-build = ["cp312-*"]
+build = ["cp311-*", "cp312-*"]
 skip = ["*musllinux*"]
+
+# We only need to test on cp312 since wheel is abi-agnostic
+test-skip = ["cp311-*"]
 
 # Use uv for faster builds
 build-frontend = "build[uv]"

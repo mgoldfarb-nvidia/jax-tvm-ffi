@@ -114,7 +114,7 @@ embedded object, and the consumer checks its result against NumPy. Neither
 consumer path recompiles the CuTe kernel. The `jax.export` path still compiles
 the surrounding JAX computation with XLA before execution.
 
-Both processes require Python 3.12 or newer, CUDA-enabled JAX 0.11.1 or newer,
+Both processes require Python 3.11 or newer, CUDA-enabled JAX 0.9.1 or newer,
 `jax-tvm-ffi`, ORCJIT, and the CuTe runtime libraries supplied by the installed CuTe
 package. The producer also needs the kernel source and CuTe compiler. Use
 compatible host and GPU architectures and runtime libraries: embedding native
@@ -145,6 +145,9 @@ y = jax.jit(softmax)(x)
 Use `make_softmax(..., allow_cuda_graph=True)` to allow XLA to capture the
 forward and backward calls in CUDA graphs. The command-line example accepts
 `--allow-cuda-graph` too. Capture remains subject to XLA's command-buffer settings.
+Use JAX 0.11.1 or newer with Python 3.12 or newer for these CuTe graph flows:
+tests on JAX 0.9.1 failed capture, and 0.10.2 produced incorrect batched gradients
+with graphs enabled.
 
 ### Registered kernels
 
