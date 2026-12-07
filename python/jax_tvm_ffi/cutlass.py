@@ -7,10 +7,7 @@ import importlib
 import os
 import threading
 from collections.abc import Callable
-from importlib.metadata import version
 from typing import Any
-
-from packaging.version import Version
 
 from . import SerializedFunction
 
@@ -76,12 +73,6 @@ def compile_to_object(
         A fresh process loading the serialized object must call :func:`load_runtime`.
     """
     try:
-        cutedsl_version = version("nvidia-cutlass-dsl")
-        if Version(cutedsl_version) < Version("4.9.0.dev0"):
-            raise RuntimeError(
-                "compile_to_object requires CuTe DSL 4.9.0 or newer, including development "
-                f"builds, for TVM FFI object serialization; found {cutedsl_version}"
-            )
         cute = importlib.import_module("cutlass.cute")
         cutlass_dsl = importlib.import_module("cutlass.cutlass_dsl")
     except ImportError as error:
