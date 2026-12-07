@@ -19,7 +19,7 @@ pip install -e ".[cutedsl]"
 
 Or install dependencies separately:
 ```bash
-pip install -e . "nvidia-cutlass-dsl>=4.9.0.dev1"
+pip install -e . "nvidia-cutlass-dsl>=4.9.0"
 ```
 
 ## Quick Start
@@ -36,7 +36,7 @@ pip install -e ".[cutedsl,orcjit]"
 python -m examples.cutedsl.jax_softmax_serialized
 ```
 
-CuTe DSL 4.9.0.dev1 or newer can dump a CUDA TVM-FFI compiled handle to object
+CuTe DSL 4.9.0 or newer can dump a CUDA TVM-FFI compiled handle to object
 bytes, which ORCJIT 0.1.3 loads. The object
 preserves the kernel's lazy CUDA initialization and exports
 `__tvm_ffi_module_init` for explicit initialization.

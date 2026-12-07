@@ -108,18 +108,17 @@ provides separate producer and consumer scripts for both artifact formats:
 | `jax.export` program | Compile the exported StableHLO with XLA; reuse the embedded CuTe object. |
 | Serialized AOT executable | Load the compiled executable directly; reuse the embedded CuTe object. |
 
-Install with CuTe DSL 4.9.0.dev1 or newer and the ORCJIT 0.1.3 loader:
+Install with CuTe DSL 4.9.0 or newer and the ORCJIT 0.1.3 loader:
 
 ```bash
 pip install -e ".[cutedsl,orcjit]"
 ```
 
-The CuTe DSL extra requires `nvidia-cutlass-dsl>=4.9.0.dev1`; ORCJIT is pinned to 0.1.3.
+The CuTe DSL extra requires `nvidia-cutlass-dsl>=4.9.0`; ORCJIT is pinned to 0.1.3.
 JAX 0.9.1 or newer and Python 3.11 or newer are required. Isolated builds use
 JAX 0.9.1 headers to keep the native bridge compatible with the minimum
 supported FFI ABI.
-With uv, use `uv sync --extra cutedsl --extra orcjit --prerelease allow` to
-enable CuTe DSL's transitive development dependencies.
+With uv, use `uv sync --extra cutedsl --extra orcjit`.
 
 `ffi_call_from_object` embeds raw native object bytes and an entry-point name
 in the StableHLO custom call. At executable instantiation, a shared TVM-FFI
@@ -167,7 +166,7 @@ the same `register_builtin_targets()` call.
 CUTLASS DSL users can obtain CUDA object bytes and an exported name with
 `jax_tvm_ffi.cutlass.compile_to_object`. The helper uses
 `cute.compile[EnableTVMFFI]`, then asks the returned compiled handle for its
-object bytes. CuTe DSL 4.9.0.dev1 includes object dumping and exports
+object bytes. CuTe DSL 4.9.0 includes object dumping and exports
 `__tvm_ffi_module_init` while retaining the kernel's lazy CUDA initialization.
 CuTe sets up its runtime during compilation. A fresh process that consumes a
 previously serialized artifact must explicitly call
