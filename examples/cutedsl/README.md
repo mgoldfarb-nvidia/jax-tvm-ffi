@@ -39,7 +39,9 @@ python -m examples.cutedsl.jax_softmax_serialized
 CuTe DSL 4.9.0 or newer can dump a CUDA TVM-FFI compiled handle to object
 bytes, which ORCJIT 0.1.3 loads. The object
 preserves the kernel's lazy CUDA initialization and exports
-`__tvm_ffi_module_init` for explicit initialization.
+`__tvm_ffi_module_init`. Both payload targets call this zero-argument initializer
+during XLA's Prepare stage, before execution or CUDA graph capture. CuTe's
+initializer is idempotent and thread-safe, so repeated preparation is safe.
 
 The serialized example uses `cute.compile[EnableTVMFFI]` and serializes the
 compiled handle into a `SerializedFunction` containing the TVM FFI object bytes
@@ -52,8 +54,9 @@ compiler flags in the `compile_options` string; they are appended after
 the helper's defaults and can override them. The helper always adds
 `--enable-tvm-ffi`. CuTe sets up its runtime during compilation. When loading a
 previously serialized artifact in a fresh process, explicitly call
-`jax_tvm_ffi.cutlass.load_runtime()` to make the runtime symbols available to
-ORCJIT.
+`jax_tvm_ffi.cutlass.load_runtime()` to make the runtime library symbols available
+to ORCJIT. The native bridge calls the module's initializer during Prepare;
+loading the runtime libraries is still required in the consumer process.
 
 Call `jax_tvm_ffi.register_builtin_targets(platform="gpu")` during application
 setup before compiling or loading payload-backed computations. The call

@@ -129,6 +129,7 @@ def register_builtin_targets(platform: str = "gpu") -> str:
                 target_name,
                 {
                     "instantiate": jax.ffi.pycapsule(_LIB.payload_call_instantiate_handler()),
+                    "prepare": jax.ffi.pycapsule(_LIB.payload_call_prepare_handler()),
                     "execute": jax.ffi.pycapsule(
                         _LIB.payload_call_execute_handler(allow_cuda_graph)
                     ),

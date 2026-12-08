@@ -1134,11 +1134,15 @@ void PrecomputePayloadAttributeIndices(DecodeSpec* decode_spec, const xla::ffi::
 struct PayloadCallState {
   static inline xla::ffi::TypeId id{};
 
-  PayloadCallState(tvm::ffi::Module module, std::unique_ptr<JAXTVMFFIHandler> handler)
-      : module(std::move(module)), handler(std::move(handler)) {}
+  PayloadCallState(tvm::ffi::Module module, tvm::ffi::Optional<tvm::ffi::Function> module_init,
+                   std::unique_ptr<JAXTVMFFIHandler> handler)
+      : module(std::move(module)),
+        module_init(std::move(module_init)),
+        handler(std::move(handler)) {}
 
-  // Destroy the handler before unloading the module that owns its function.
+  // Destroy the functions before unloading their module.
   tvm::ffi::Module module;
+  tvm::ffi::Optional<tvm::ffi::Function> module_init;
   std::unique_ptr<JAXTVMFFIHandler> handler;
 };
 
@@ -1160,13 +1164,16 @@ xla::ffi::ErrorOr<std::unique_ptr<PayloadCallState>> InstantiatePayloadCall(
       throw std::invalid_argument("Payload module does not export TVM FFI function '" +
                                   std::string(decoded->function_name) + "'");
     }
+    tvm::ffi::Optional<tvm::ffi::Function> module_init =
+        module->GetFunction("module_init", /*query_imports=*/false);
     DecodeSpec decode_spec = ParseArgSpec(DecodeArgSpec(decoded->arg_spec));
     PrecomputePayloadAttributeIndices(&decode_spec, attrs);
     auto handler =
         std::make_unique<JAXTVMFFIHandler>(std::move(*function), std::move(decode_spec), kDLCUDA,
                                            /*traits=*/0, /*pass_owned_tensor=*/false,
                                            /*use_last_output_for_alloc_workspace=*/false);
-    return std::make_unique<PayloadCallState>(std::move(module), std::move(handler));
+    return std::make_unique<PayloadCallState>(std::move(module), std::move(module_init),
+                                              std::move(handler));
   } catch (const std::invalid_argument& error) {
     return xla::ffi::Unexpected(xla::ffi::Error::InvalidArgument(
         "Failed to load payload function '" + std::string(decoded->function_name) +
@@ -1191,6 +1198,37 @@ xla::ffi::ErrorOr<std::unique_ptr<PayloadCallState>> InstantiatePayloadCall(
 
 XLA_FFI_DEFINE_HANDLER_SYMBOL(JAXTVMFFIGpuPayloadCallInstantiate, InstantiatePayloadCall,
                               xla::ffi::Ffi::BindInstantiate().Attrs());
+
+xla::ffi::Error PreparePayloadCall(PayloadCallState* state) {
+  if (state == nullptr) {
+    return xla::ffi::Error(xla::ffi::ErrorCode::kFailedPrecondition,
+                           "Payload call state was not instantiated");
+  }
+  if (!state->module_init.has_value()) {
+    return xla::ffi::Error::Success();
+  }
+  // CUDA loading can synchronize, so finish it before collective setup and execution.
+  try {
+    (*state->module_init)();
+    return xla::ffi::Error::Success();
+  } catch (const tvm::ffi::Error& error) {
+    std::string message = std::string("Failed to initialize payload module: ") + error.what();
+    if (error.kind() == "TypeError" || error.kind() == "ValueError") {
+      return xla::ffi::Error::InvalidArgument(std::move(message));
+    }
+    return xla::ffi::Error::Internal(std::move(message));
+  } catch (const std::exception& error) {
+    return xla::ffi::Error::Internal(std::string("Failed to initialize payload module: ") +
+                                     error.what());
+  } catch (...) {
+    return xla::ffi::Error::Internal(
+        "Failed to initialize payload module: module_init raised an unknown exception");
+  }
+}
+
+XLA_FFI_DEFINE_HANDLER_SYMBOL(
+    JAXTVMFFIGpuPayloadCallPrepare, PreparePayloadCall,
+    xla::ffi::Ffi::BindPrepare().Ctx<xla::ffi::State<PayloadCallState>>());
 
 class PayloadExecuteHandler : public xla::ffi::Ffi {
  public:
@@ -1269,6 +1307,10 @@ extern "C" XLA_FFI_Error* JAXTVMFFIGpuPayloadCallExecuteCudaGraph(XLA_FFI_CallFr
 
 void* PayloadCallInstantiateHandler() {
   return reinterpret_cast<void*>(&JAXTVMFFIGpuPayloadCallInstantiate);
+}
+
+void* PayloadCallPrepareHandler() {
+  return reinterpret_cast<void*>(&JAXTVMFFIGpuPayloadCallPrepare);
 }
 
 void* PayloadCallExecuteHandler(bool allow_cuda_graph) {
@@ -1362,6 +1404,7 @@ TVM_FFI_DLL_EXPORT_TYPED_FUNC(registered_count, JAXTVMFFIRegistry::RegisteredCou
 TVM_FFI_DLL_EXPORT_TYPED_FUNC(get_last_workspace_peak, GetLastWorkspacePeak);
 TVM_FFI_DLL_EXPORT_TYPED_FUNC(load_orcjit_object_module, LoadOrcjitObjectModule);
 TVM_FFI_DLL_EXPORT_TYPED_FUNC(payload_call_instantiate_handler, PayloadCallInstantiateHandler);
+TVM_FFI_DLL_EXPORT_TYPED_FUNC(payload_call_prepare_handler, PayloadCallPrepareHandler);
 TVM_FFI_DLL_EXPORT_TYPED_FUNC(payload_call_execute_handler, PayloadCallExecuteHandler);
 TVM_FFI_DLL_EXPORT_TYPED_FUNC(payload_call_state_type_id, PayloadCallStateTypeId);
 TVM_FFI_DLL_EXPORT_TYPED_FUNC(payload_call_state_type_info, PayloadCallStateTypeInfo);

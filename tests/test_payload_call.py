@@ -145,6 +145,47 @@ def payload_module(tmp_path_factory):
     return tvm_ffi.load_module(module_path)
 
 
+@pytest.fixture
+def payload_initialization_module(tmp_path):
+    module_path = tvm_ffi.cpp.build_inline(
+        name="payload_initialization_test",
+        cuda_sources=_PAYLOAD_CUDA_SOURCE
+        + r"""
+            namespace {
+            int64_t initialization_count_value = 0;
+            bool initialization_should_fail = false;
+            }
+
+            void module_init() {
+              if (initialization_should_fail) {
+                TVM_FFI_THROW(RuntimeError) << "payload initializer failed";
+              }
+              ++initialization_count_value;
+            }
+
+            int64_t initialization_count() { return initialization_count_value; }
+
+            void set_initialization_failure(bool fail) {
+              initialization_should_fail = fail;
+            }
+
+            void prepared_capture_status(tvm::ffi::TensorView output, int64_t stream) {
+              TVM_FFI_ICHECK_GT(initialization_count_value, 0)
+                  << "payload executed before initializer";
+              capture_status(output, stream);
+            }
+        """,
+        functions=(
+            "module_init",
+            "initialization_count",
+            "set_initialization_failure",
+            "prepared_capture_status",
+        ),
+        build_directory=str(tmp_path / "build"),
+    )
+    return tvm_ffi.load_module(module_path)
+
+
 @pytest.fixture(scope="module")
 def cuda_runtime():
     # Match build_inline's runtime dependency without linking it into the object.
@@ -296,6 +337,54 @@ def test_payload_cuda_graph_is_opt_in(payload_target, payload_module, request, a
     compiled().block_until_ready()
     for _ in range(2):
         assert numpy.asarray(compiled()).item() == int(allow_cuda_graph)
+
+
+@requires_gpu
+@pytest.mark.parametrize("allow_cuda_graph", [False, True])
+@pytest.mark.parametrize("initialization_fails", [False, True])
+def test_payload_module_initializer(
+    payload_target, payload_initialization_module, request, allow_cuda_graph, initialization_fails
+):
+    module = payload_initialization_module
+    module.set_initialization_failure(initialization_fails)
+    loader_name = "jax_tvm_ffi_test.LoadInitializationModule"
+
+    @tvm_ffi.register_global_func(loader_name)
+    def load_module(payload_bytes):
+        assert bytes(payload_bytes) == b"initialization"
+        return module
+
+    request.addfinalizer(lambda: tvm_ffi.remove_global_func(loader_name))
+    call = jax_tvm_ffi.ffi_call_from_payload(
+        b"initialization",
+        loader_name,
+        "prepared_capture_status",
+        jax.ShapeDtypeStruct((1,), jnp.uint8),
+        platform="gpu",
+        arg_spec=("rets", "ctx.stream"),
+        allow_cuda_graph=allow_cuda_graph,
+    )
+    compiled = (
+        jax.jit(call, out_shardings=jax.sharding.SingleDeviceSharding(jax.devices("gpu")[0]))
+        .lower()
+        .compile(
+            compiler_options={
+                "xla_gpu_enable_command_buffer": "CUSTOM_CALL",
+                "xla_gpu_graph_min_graph_size": 1,
+            }
+        )
+    )
+    assert module.initialization_count() == 0
+    if initialization_fails:
+        with pytest.raises(Exception, match="payload initializer failed"):
+            compiled().block_until_ready()
+        return
+
+    for execution in range(3):
+        output = numpy.asarray(compiled())
+        assert module.initialization_count() == execution + 1
+        if execution > 0:
+            assert output.item() == int(allow_cuda_graph)
 
 
 @requires_gpu

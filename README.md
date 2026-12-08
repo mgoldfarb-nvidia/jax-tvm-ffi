@@ -123,10 +123,17 @@ With uv, use `uv sync --extra cutedsl --extra orcjit`.
 `ffi_call_from_object` embeds raw native object bytes and an entry-point name
 in the StableHLO custom call. At executable instantiation, a shared TVM-FFI
 ORCJIT session loads the object directly from memory. Each custom-call
-instantiation loads its own module and resolves the exported host launcher.
-The call state retains the module, function, and decoded argument mapping for
-every launch until the executable is released. Separate call instances load
-independently, including when they use the same object bytes.
+instantiation loads its own module and resolves the exported host launcher and
+optional module-local `module_init` function. The call state retains the module,
+resolved functions, and decoded argument mapping until the executable is released.
+Separate call instances load independently, including when they use the same
+object bytes.
+
+Both payload targets call `module_init()` with no arguments during XLA's
+Prepare stage, before execution or CUDA graph capture. The initializer must be
+idempotent and thread-safe: preparation can repeat or overlap for the same
+module. Without this hook, preparation does nothing; the payload must arrange
+any required device initialization before execution or capture.
 
 The native loader resolves C++ runtime symbols from the consuming process. It
 leaves ORCJIT's optional C++ runtime-library paths unset and does not perform
